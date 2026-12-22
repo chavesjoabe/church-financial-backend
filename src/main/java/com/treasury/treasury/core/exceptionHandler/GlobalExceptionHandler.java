@@ -9,7 +9,10 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.treasury.treasury.balance.exceptions.InvalidReceiptException;
 import com.treasury.treasury.balance.exceptions.OfxCreationException;
+import com.treasury.treasury.balance.exceptions.ReceiptAccessDeniedException;
+import com.treasury.treasury.balance.exceptions.ReceiptNotFoundException;
 import com.treasury.treasury.core.exceptionHandler.constants.ErrorConstantsEnum;
 import com.treasury.treasury.user.exceptions.UserAlreadyExistsException;
 import com.treasury.treasury.user.exceptions.UserNotFoundException;
@@ -62,6 +65,42 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         exception.getMessage(),
         // REQUEST A METHOD WITHOUT ADMIN ROLE
         ErrorConstantsEnum.AUTHORIZATION_DENIED.toString(),
+        ((ServletWebRequest) request).getRequest().getRequestURI(),
+        HttpStatus.FORBIDDEN.value());
+    exception.printStackTrace();
+    return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
+  }
+
+  @ExceptionHandler(InvalidReceiptException.class)
+  public ResponseEntity<ApiError> handleInvalidReceiptException(InvalidReceiptException exception,
+      WebRequest request) {
+    ApiError error = new ApiError(
+        exception.getMessage(),
+        ErrorConstantsEnum.INVALID_RECEIPT.toString(),
+        ((ServletWebRequest) request).getRequest().getRequestURI(),
+        HttpStatus.BAD_REQUEST.value());
+    exception.printStackTrace();
+    return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+  }
+
+  @ExceptionHandler(ReceiptNotFoundException.class)
+  public ResponseEntity<ApiError> handleReceiptNotFoundException(ReceiptNotFoundException exception,
+      WebRequest request) {
+    ApiError error = new ApiError(
+        exception.getMessage(),
+        ErrorConstantsEnum.RECEIPT_NOT_FOUND.toString(),
+        ((ServletWebRequest) request).getRequest().getRequestURI(),
+        HttpStatus.NOT_FOUND.value());
+    exception.printStackTrace();
+    return new ResponseEntity<>(error, HttpStatus.NOT_FOUND);
+  }
+
+  @ExceptionHandler(ReceiptAccessDeniedException.class)
+  public ResponseEntity<ApiError> handleReceiptAccessDeniedException(ReceiptAccessDeniedException exception,
+      WebRequest request) {
+    ApiError error = new ApiError(
+        exception.getMessage(),
+        ErrorConstantsEnum.RECEIPT_ACCESS_DENIED.toString(),
         ((ServletWebRequest) request).getRequest().getRequestURI(),
         HttpStatus.FORBIDDEN.value());
     exception.printStackTrace();

@@ -8,6 +8,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.treasury.treasury.utils.JwtUtil;
 
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,15 +16,25 @@ import jakarta.servlet.http.HttpServletResponse;
 
 public class JwtFilter extends OncePerRequestFilter {
 
-  public JwtFilter() { }
+  private final JwtUtil jwtUtil;
+
+  public JwtFilter(JwtUtil jwtUtil) {
+    this.jwtUtil = jwtUtil;
+  }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
 
       if(request.getHeader("Authorization") != null) {
-         UsernamePasswordAuthenticationToken auth = JwtUtil.decodeToken(request);
-         SecurityContextHolder.getContext().setAuthentication(auth);
+        try {
+          UsernamePasswordAuthenticationToken auth = jwtUtil.decodeToken(request);
+          SecurityContextHolder.getContext().setAuthentication(auth);
+        } catch (JwtException | IllegalArgumentException exception) {
+          // invalid or expired token
+          response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+          return;
+        }
       }
 
     // jogando o request para frente

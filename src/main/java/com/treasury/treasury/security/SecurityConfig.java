@@ -9,10 +9,18 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import com.treasury.treasury.utils.JwtUtil;
+
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
+
+  private final JwtUtil jwtUtil;
+
+  public SecurityConfig(JwtUtil jwtUtil) {
+    this.jwtUtil = jwtUtil;
+  }
 
   @Bean
   public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -25,7 +33,7 @@ public class SecurityConfig {
             .anyRequest().authenticated())
         .cors();
 
-    http.addFilterBefore(new JwtFilter(), UsernamePasswordAuthenticationFilter.class);
+    http.addFilterBefore(new JwtFilter(jwtUtil), UsernamePasswordAuthenticationFilter.class);
 
     return http.build();
   }

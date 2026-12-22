@@ -42,4 +42,5 @@ public class Balance {
   private Instant rejectedAt;
   private String category;
   private String externalId;
+  private String receiptFileName;
 }

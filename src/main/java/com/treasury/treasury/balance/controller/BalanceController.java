@@ -3,7 +3,10 @@ package com.treasury.treasury.balance.controller;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -16,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,6 +27,7 @@ import com.treasury.treasury.balance.constants.BalanceIncomingTypes;
 import com.treasury.treasury.balance.constants.BalanceStatus;
 import com.treasury.treasury.balance.dto.AccountingReportItemV2Dto;
 import com.treasury.treasury.balance.dto.BalanceDto;
+import com.treasury.treasury.balance.dto.ReceiptFileDto;
 import com.treasury.treasury.balance.dto.UpdateBalanceDto;
 import com.treasury.treasury.balance.dto.DashboardDataDto;
 import com.treasury.treasury.balance.schema.Balance;
@@ -55,6 +60,36 @@ public class BalanceController {
 
     Balance balance = this.balanceService.create(balanceDto, loggedUserDocument, loggedUserRole, loggedUserName);
     return new ResponseEntity<Balance>(balance, HttpStatus.CREATED);
+  }
+
+  @PostMapping(value = "/create", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<Balance> createWithReceipt(
+      @RequestPart("balance") BalanceDto balanceDto,
+      @RequestPart(value = "receipt", required = false) MultipartFile receipt,
+      @RequestAttribute("loggedUserDocument") String loggedUserDocument,
+      @RequestAttribute("loggedUserRole") String loggedUserRole,
+      @RequestAttribute("loggedUserName") String loggedUserName) {
+
+    Balance balance = this.balanceService.create(
+        balanceDto,
+        receipt,
+        loggedUserDocument,
+        loggedUserRole,
+        loggedUserName);
+    return new ResponseEntity<Balance>(balance, HttpStatus.CREATED);
+  }
+
+  @GetMapping("/{id}/receipt")
+  public ResponseEntity<Resource> getReceipt(
+      @PathVariable String id,
+      @RequestAttribute("loggedUserDocument") String loggedUserDocument,
+      @RequestAttribute("loggedUserRole") String loggedUserRole) {
+    ReceiptFileDto receipt = this.balanceService.getReceipt(id, loggedUserDocument, loggedUserRole);
+
+    return ResponseEntity.ok()
+        .contentType(receipt.contentType())
+        .cacheControl(CacheControl.noCache().cachePrivate())
+        .body(receipt.resource());
   }
 
   @GetMapping("/all")

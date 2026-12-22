@@ -1,9 +1,11 @@
 package com.treasury.treasury.utils;
 
+import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.util.Collections;
 import java.util.Date;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
@@ -19,12 +21,17 @@ import jakarta.servlet.http.HttpServletRequest;
 
 @Component
 public class JwtUtil {
-  private static final String SECRET_KEY = "this-is-my-secret-access-key-tentando-aumentar-o-valor-dessa-chave";
   private static final long EXPIRATION = 1000 * 60 * 60 * 10; // 10 hours
   private static final String BEARER = "Bearer ";
 
+  private final Key signKey;
+
+  public JwtUtil(@Value("${app.jwt.secret}") String secret) {
+    this.signKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+  }
+
   public Key getSignKey() {
-    return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+    return signKey;
   }
 
   public LoginResponse generateToken(String document, UserRoles role, String name) {
@@ -40,12 +47,12 @@ public class JwtUtil {
     return new LoginResponse(BEARER + jwt);
   }
 
-  public static UsernamePasswordAuthenticationToken decodeToken(HttpServletRequest request) {
+  public UsernamePasswordAuthenticationToken decodeToken(HttpServletRequest request) {
     String token = request.getHeader("Authorization");
     token = token.replace(BEARER, "");
 
     Jws<Claims> claims = Jwts.parserBuilder()
-        .setSigningKey(SECRET_KEY.getBytes())
+        .setSigningKey(getSignKey())
         .build()
         .parseClaimsJws(token);
     String userDocument = claims.getBody().getSubject();
