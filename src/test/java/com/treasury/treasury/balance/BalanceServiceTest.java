@@ -19,6 +19,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.treasury.treasury.balance.constants.PaymentMethods;
@@ -27,12 +29,17 @@ import com.treasury.treasury.balance.constants.BalanceStatus;
 import com.treasury.treasury.balance.constants.BalanceTypes;
 import com.treasury.treasury.balance.dto.AccountingReportItemV2Dto;
 import com.treasury.treasury.balance.dto.BalanceDto;
+import com.treasury.treasury.balance.dto.ReceiptFileDto;
 import com.treasury.treasury.balance.dto.UpdateBalanceDto;
 import com.treasury.treasury.balance.dto.DashboardDataDto;
+import com.treasury.treasury.balance.exceptions.InvalidReceiptException;
 import com.treasury.treasury.balance.exceptions.OfxCreationException;
+import com.treasury.treasury.balance.exceptions.ReceiptAccessDeniedException;
+import com.treasury.treasury.balance.exceptions.ReceiptNotFoundException;
 import com.treasury.treasury.balance.repository.BalanceRepository;
 import com.treasury.treasury.balance.schema.Balance;
 import com.treasury.treasury.balance.service.BalanceService;
+import com.treasury.treasury.balance.service.ReceiptStorageService;
 import com.treasury.treasury.commons.loggerService.LoggerService;
 import com.treasury.treasury.tax.schema.Tax;
 import com.treasury.treasury.tax.service.TaxService;
@@ -49,6 +56,9 @@ public class BalanceServiceTest {
 
   @Mock
   private LoggerService logger;
+
+  @Mock
+  private ReceiptStorageService receiptStorageService;
 
   @InjectMocks
   private BalanceService balanceService;
@@ -648,5 +658,75 @@ public class BalanceServiceTest {
     when(file.getInputStream()).thenThrow(new RuntimeException("Stream error"));
 
     assertThrows(OfxCreationException.class, () -> balanceService.processBalancesByOfxFile(file, "name", "doc"));
+  }
+
+  private BalanceDto balanceDtoOf(BalanceTypes type) {
+    return new BalanceDto(type, 50f, "doc", Instant.now(), "Description", null, "OUTROS", PaymentMethods.MONEY);
+  }
+
+  private MultipartFile receipt() {
+    return new MockMultipartFile("receipt", "receipt.jpg", "image/jpeg", new byte[] { 1 });
+  }
+
+  @Test
+  public void ShouldRejectOutgoingBalanceWithoutReceipt() {
+    BalanceDto dto = balanceDtoOf(BalanceTypes.OUTGOING);
+    MultipartFile emptyFile = new MockMultipartFile("receipt", new byte[0]);
+
+    assertThrows(InvalidReceiptException.class, () -> balanceService.create(dto, "doc", "COMMON", "name"));
+    assertThrows(InvalidReceiptException.class, () -> balanceService.create(dto, emptyFile, "doc", "COMMON", "name"));
+    verify(balanceRepository, never()).save(any());
+  }
+
+  @Test
+  public void ShouldCreateOutgoingBalanceWithReceipt() {
+    when(receiptStorageService.store(any(), any())).thenReturn("receipt.jpg");
+    when(balanceRepository.save(any(Balance.class))).thenAnswer(call -> call.getArgument(0));
+
+    Balance result = balanceService.create(balanceDtoOf(BalanceTypes.OUTGOING), receipt(), "doc", "COMMON", "name");
+
+    assertEquals("receipt.jpg", result.getReceiptFileName());
+    verify(receiptStorageService).store(eq(result.getId()), any());
+  }
+
+  @Test
+  public void ShouldIgnoreReceiptOfIncomingBalance() {
+    when(balanceRepository.save(any(Balance.class))).thenAnswer(call -> call.getArgument(0));
+
+    Balance result = balanceService.create(balanceDtoOf(BalanceTypes.INCOMING), receipt(), "doc", "COMMON", "name");
+
+    assertNull(result.getReceiptFileName());
+    verifyNoInteractions(receiptStorageService);
+  }
+
+  @Test
+  public void ShouldDeleteReceiptWhenSaveFails() {
+    when(receiptStorageService.store(any(), any())).thenReturn("receipt.jpg");
+    when(balanceRepository.save(any(Balance.class))).thenThrow(new RuntimeException("DB error"));
+
+    assertThrows(RuntimeException.class,
+        () -> balanceService.create(balanceDtoOf(BalanceTypes.OUTGOING), receipt(), "doc", "COMMON", "name"));
+    verify(receiptStorageService).delete("receipt.jpg");
+  }
+
+  @Test
+  public void ShouldOnlyReturnReceiptToAdminOrResponsible() {
+    Balance balance = Balance.builder().responsible("owner").receiptFileName("receipt.jpg").build();
+    ReceiptFileDto file = new ReceiptFileDto(null, MediaType.IMAGE_JPEG);
+    when(balanceRepository.findById("1")).thenReturn(Optional.of(balance));
+    when(receiptStorageService.load("receipt.jpg")).thenReturn(file);
+
+    assertEquals(file, balanceService.getReceipt("1", "owner", "COMMON"));
+    assertEquals(file, balanceService.getReceipt("1", "other", "ADMIN"));
+    assertThrows(ReceiptAccessDeniedException.class, () -> balanceService.getReceipt("1", "other", "COMMON"));
+  }
+
+  @Test
+  public void ShouldThrowWhenBalanceHasNoReceipt() {
+    when(balanceRepository.findById("1")).thenReturn(Optional.of(Balance.builder().responsible("owner").build()));
+    when(balanceRepository.findById("2")).thenReturn(Optional.empty());
+
+    assertThrows(ReceiptNotFoundException.class, () -> balanceService.getReceipt("1", "owner", "COMMON"));
+    assertThrows(ReceiptNotFoundException.class, () -> balanceService.getReceipt("2", "owner", "COMMON"));
   }
 }

@@ -38,3 +38,6 @@ build/
 ### VIM FILES ###
 .vimspector 2.json
 .vimspector.json
+
+### LOCAL RECEIPT FILES ###
+/data/

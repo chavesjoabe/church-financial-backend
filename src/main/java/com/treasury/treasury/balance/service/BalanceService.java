@@ -23,8 +23,12 @@ import com.treasury.treasury.balance.dto.AccountingReportItemDto;
 import com.treasury.treasury.balance.dto.AccountingReportItemV2Dto;
 import com.treasury.treasury.balance.dto.BalanceDto;
 import com.treasury.treasury.balance.dto.DashboardDataDto;
+import com.treasury.treasury.balance.dto.ReceiptFileDto;
 import com.treasury.treasury.balance.dto.UpdateBalanceDto;
+import com.treasury.treasury.balance.exceptions.InvalidReceiptException;
 import com.treasury.treasury.balance.exceptions.OfxCreationException;
+import com.treasury.treasury.balance.exceptions.ReceiptAccessDeniedException;
+import com.treasury.treasury.balance.exceptions.ReceiptNotFoundException;
 import com.treasury.treasury.balance.repository.BalanceRepository;
 import com.treasury.treasury.balance.schema.Balance;
 import com.treasury.treasury.commons.loggerService.LoggerService;
@@ -42,15 +46,18 @@ public class BalanceService {
   private final BalanceRepository balanceRepository;
   private final TaxService taxService;
   private final LoggerService logger;
+  private final ReceiptStorageService receiptStorageService;
 
   public BalanceService(
       BalanceRepository balanceRepository,
       TaxService taxService,
-      LoggerService logger) {
+      LoggerService logger,
+      ReceiptStorageService receiptStorageService) {
 
     this.balanceRepository = balanceRepository;
     this.taxService = taxService;
     this.logger = logger;
+    this.receiptStorageService = receiptStorageService;
   }
 
   public Balance create(
@@ -58,10 +65,28 @@ public class BalanceService {
       String loggedUserDocument,
       String loggedUserRole,
       String loggedUserName) {
+    return this.create(balanceDto, null, loggedUserDocument, loggedUserRole, loggedUserName);
+  }
+
+  public Balance create(
+      BalanceDto balanceDto,
+      MultipartFile receipt,
+      String loggedUserDocument,
+      String loggedUserRole,
+      String loggedUserName) {
+
+    boolean isOutgoing = BalanceTypes.OUTGOING.equals(balanceDto.getType());
+
+    if (isOutgoing && (receipt == null || receipt.isEmpty())) {
+      throw new InvalidReceiptException("RECEIPT IS REQUIRED FOR OUTGOING BALANCES");
+    }
+
+    String balanceId = UUID.randomUUID().toString();
+    String receiptFileName = isOutgoing ? this.receiptStorageService.store(balanceId, receipt) : null;
 
     Balance balance = Balance
         .builder()
-        .id(UUID.randomUUID().toString())
+        .id(balanceId)
         .type(balanceDto.getType())
         .value(balanceDto.getValue())
         .responsible(loggedUserDocument)
@@ -74,13 +99,49 @@ public class BalanceService {
         .createdAt(Instant.now())
         .updatedAt(Instant.now())
         .status(BalanceStatus.PENDING)
+        .receiptFileName(receiptFileName)
         .build();
+
+    Balance savedBalance;
+    try {
+      savedBalance = this.balanceRepository.save(balance);
+    } catch (RuntimeException exception) {
+      deleteOrphanReceipt(receiptFileName);
+      throw exception;
+    }
 
     logger.info(
         BalanceService.class,
         "new balance with id - " + balance.getId() + " created with success");
 
-    return this.balanceRepository.save(balance);
+    return savedBalance;
+  }
+
+  private void deleteOrphanReceipt(String receiptFileName) {
+    if (receiptFileName == null) {
+      return;
+    }
+
+    try {
+      this.receiptStorageService.delete(receiptFileName);
+    } catch (RuntimeException exception) {
+      logger.error(BalanceService.class, "ERROR ON DELETE ORPHAN RECEIPT - " + receiptFileName);
+    }
+  }
+
+  public ReceiptFileDto getReceipt(String id, String loggedUserDocument, String loggedUserRole) {
+    Balance balance = this.balanceRepository.findById(id).orElseThrow(ReceiptNotFoundException::new);
+
+    if (!UserRoles.ADMIN.toString().equals(loggedUserRole)
+        && !loggedUserDocument.equals(balance.getResponsible())) {
+      throw new ReceiptAccessDeniedException();
+    }
+
+    if (balance.getReceiptFileName() == null) {
+      throw new ReceiptNotFoundException();
+    }
+
+    return this.receiptStorageService.load(balance.getReceiptFileName());
   }
 
   @Transactional
